@@ -1,5 +1,6 @@
 # Byte-compiled / optimized / DLL files
 __pycache__/
+*.py[cod]
 *.py[codz]
 *$py.class
 .venv/
@@ -188,6 +189,9 @@ dmypy.json
 
 # Cython debug symbols
 cython_debug/
+
+# Temporary practice scripts
+temp.py
 
 # PyCharm
 #   JetBrains specific template is maintained in a separate JetBrains.gitignore that can
