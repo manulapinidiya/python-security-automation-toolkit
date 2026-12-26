@@ -62,7 +62,7 @@ to suit different environments.
 python-security-automation-toolkit/
 ├── modules/
 │   └── ssh_analyzer.py
-├── samples/
+├── sample_data/
 │   └── auth.log
 ├── tests/
 │   └── test_ssh_analyzer.py
@@ -91,7 +91,7 @@ python main.py
 ```
 
 The toolkit analyzes the sample authentication log located
-at `samples/auth.log`.
+at `sample_data/auth.log`.
 
 Detection parameters can be modified in `main.py`.
 

@@ -154,7 +154,7 @@ def print_report(failed_ips, valid_count, invalid_count, skipped_count, alerts):
 # Allow standalone execution without running on import.
 if __name__ == "__main__":
     analyze_failed_logs(
-        file_path="samples/auth.log",
+        file_path="sample_data/auth.log",
         year=2026,
         threshold=3,
         time_window=60

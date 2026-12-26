@@ -7,7 +7,7 @@ def main():
     print("=== Python Security Automation Toolkit ===\n")
 
     # Resolve the sample log relative to this script, not the terminal directory.
-    log_path = Path(__file__).resolve().parent / "samples" / "auth.log"
+    log_path = Path(__file__).resolve().parent / "sample_data" / "auth.log"
 
     # Run the SSH analyzer with the default detection settings.
     analyze_failed_logs(
