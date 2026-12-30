@@ -25,4 +25,38 @@ SHA256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 
 Repeated domain: malware.example.com
 
+
+=== Email Indicators ===
+
+Suspicious sender: Admin@FAKEBANK.EXAMPLE
+Duplicate sender: Admin@fakebank.example
+Contact: analyst@example.net
+Invalid sender: admin@@example.com
+Invalid sender: john..doe@example.com
+
+=== URL Indicators ===
+
+Download: https://malware.example/payload.exe
+Duplicate: https://malware.example/payload.exe.
+Phishing: https://fakebank.example/login
+IP-based URL: http://192.168.56.20:8080/login
+IPv6 URL: http://[2001:db8::1]
+Invalid port: https://example.com:99999
+
+=== Domain Indicators ===
+
+C2 domain: malware.example
+Backup domain: backup.example.org
+Duplicate: MALWARE.EXAMPLE
+Invalid domain: -bad.example
+Invalid domain: bad..example
+Invalid domain: bad_example.com
+
+=== Filename Filtering ===
+
+Filename: payload.exe
+Attachment: invoice.pdf
+File: archive.zip
+Domain: archive.zip
+
 Investigation completed.
