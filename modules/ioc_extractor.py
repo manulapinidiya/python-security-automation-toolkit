@@ -73,45 +73,31 @@ def extract_hashes(content, pattern):
 
 
 def print_report(results):
-    ipv4_data = results["ipv4"]
-
-    # Print IPv4 results
-    print("=== IPv4 Extraction ===\n")
-    print("Unique valid IP addresses:")
-    for ip in ipv4_data["indicators"]:
-        print(ip)
-
-    print("\nInvalid IP addresses:")
-    for ip in ipv4_data["invalid_indicators"]:
-        print(ip)
-
-    print("\nTotal IP matches:", ipv4_data["total_matches"])
-    print("Valid IP matches:", ipv4_data["valid_matches"])
-    print("Invalid IP matches:", ipv4_data["invalid_matches"])
-    print("Unique valid IPs:", ipv4_data["unique_count"])
-    print("Duplicate valid IP matches:", ipv4_data["duplicate_count"])
+    print("========== IOC EXTRACTION REPORT ==========")
 
     labels = {
+        "ipv4": "IPv4",
         "md5": "MD5",
         "sha1": "SHA-1",
-        "sha256": "SHA-256"
+        "sha256": "SHA-256",
+        "emails": "Email",
+        "urls": "URL",
+        "domains": "Domain",
     }
 
-    # Loop through hash categories
-    for category in ["md5", "sha1", "sha256"]:
+    total_unique = 0
+
+    # Loop through all categories
+    for category, label in labels.items():
         data = results[category]
-        label = labels[category]
+        print_category_report(label, data)
 
-        # Print hash results
-        print(f"\n=== {label} Extraction ===\n")
+        # Add category's unique_count to total_unique
+        total_unique += data["unique_count"]
 
-        print(f"Unique {label} hashes:")
-        for h in data["indicators"]:
-            print(h)
-
-        print(f"\nTotal {label} matches:", data["total_matches"])
-        print(f"Unique {label} hashes:", data["unique_count"])
-        print(f"Duplicate {label} matches:", data["duplicate_count"])
+    print("\n========== EXTRACTION SUMMARY ==========\n")
+    print("IOC categories analyzed:", len(labels))
+    print("Total unique indicators across categories:", total_unique)
 
 
 def analyze_ioc(file_path):
