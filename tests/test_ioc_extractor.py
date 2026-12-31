@@ -6,7 +6,13 @@ from modules.ioc_extractor import (
     extract_emails,
     extract_urls,
     clean_url,
-    extract_domains
+    extract_domains,
+    is_valid_domain,
+    is_valid_email,
+    is_valid_url,
+    mask_urls_and_emails,
+    recover_domains,
+    is_likely_filename
 )
 
 
@@ -772,6 +778,336 @@ class TestIOCExtractor(unittest.TestCase):
                 self.assertEqual(result["total_matches"], 0)
                 self.assertEqual(result["unique_count"], 0)
                 self.assertEqual(result["duplicate_count"], 0)
+
+
+    # ─────────────────────────────────────────────────────
+    # Validation helper test cases
+    # ─────────────────────────────────────────────────────
+    def test_domain_validation(self):
+        # Check domain syntax and the 63-character label and 253-character total limits.
+        valid_long_domain = ".".join(
+            ["a" * 63, "b" * 63, "c" * 63, "d" * 61]
+        )
+
+        invalid_long_domain = ".".join(
+            ["a" * 63, "b" * 63, "c" * 63, "d" * 62]
+        )
+
+        test_cases = [
+            ("example.com", True),
+            ("C2.SERVER.EXAMPLE", True),
+            ("my-server.example", True),
+            ("", False),
+            ("localhost", False),
+            ("-bad.example", False),
+            ("server-.example", False),
+            ("bad..example", False),
+            ("bad_example.com", False),
+            ("example.c", False),
+            ("example.123", False),
+            ("a" * 63 + ".com", True),
+            ("a" * 64 + ".com", False),
+            (valid_long_domain, True),
+            (invalid_long_domain, False),
+        ]
+
+        for domain, expected in test_cases:
+            with self.subTest(domain=domain):
+                result = is_valid_domain(domain)
+                self.assertEqual(result, expected)
+
+
+    def test_email_validation(self):
+        # Check email syntax and the 64-character local-part and 254-character total limits.
+        valid_long_email = "a" * 64 + "@" + ".".join(
+            ["b" * 63, "c" * 63, "d" * 61]
+        )
+
+        invalid_long_email = "a" * 64 + "@" + ".".join(
+            ["b" * 63, "c" * 63, "d" * 62]
+        )
+
+        test_cases = [
+            ("Admin+alerts@example.com", True),
+            ("john.doe@example.org", True),
+            ("", False),
+            ("adminexample.com", False),
+            ("admin@@example.com", False),
+            ("@example.com", False),
+            (".admin@example.com", False),
+            ("admin.@example.com", False),
+            ("john..doe@example.com", False),
+            ("john doe@example.com", False),
+            ("admin@bad_domain.com", False),
+            ("a" * 64 + "@example.com", True),
+            ("a" * 65 + "@example.com", False),
+            (valid_long_email, True),
+            (invalid_long_email, False),
+        ]
+
+        for email, expected in test_cases:
+            with self.subTest(email=email):
+                result = is_valid_email(email)
+                self.assertEqual(result, expected)
+
+
+    def test_url_validation(self):
+        # Check schemes, hosts, whitespace and port boundaries.
+        test_cases = [
+            ("https://example.com/login", True),
+            ("HTTP://EXAMPLE.COM", True),
+            ("http://192.168.56.20:8080", True),
+            ("http://[2001:db8::1]", True),
+            ("", False),
+            ("ftp://example.com/file", False),
+            ("example.com", False),
+            ("https:///login", False),
+            ("https://example.com/my file", False),
+            ("https://-bad.example", False),
+            ("http://999.999.999.999", False),
+            ("http://[2001:db8::1", False),
+            ("https://example.com:0", False),
+            ("https://example.com:1", True),
+            ("https://example.com:65535", True),
+            ("https://example.com:65536", False),
+            ("https://example.com:abc", False),
+        ]
+
+        for url, expected in test_cases:
+            with self.subTest(url=url):
+                result = is_valid_url(url)
+                self.assertEqual(result, expected)
+
+
+    # ─────────────────────────────────────────────────────
+    # Overlap handling test cases
+    # ─────────────────────────────────────────────────────
+    def test_mask_urls_and_emails(self):
+        # Replace URLs and emails with spaces while preserving standalone domains.
+        content = (
+            "URL: https://malware.example/payload.exe\n"
+            "Email: analyst@example.org\n"
+            "Domain: backup.example.net"
+        )
+
+        result = mask_urls_and_emails(content)
+
+        expected = (
+            "URL:  \n"
+            "Email:  \n"
+            "Domain: backup.example.net"
+        )
+
+        self.assertEqual(result, expected)
+
+
+    def test_recover_domains(self):
+        # Recover URL hosts before email domains, preserving repeated occurrences.
+        content = """
+        HTTPS://MALWARE.EXAMPLE/download.exe
+        Admin@EXAMPLE.ORG
+        https://malware.example/login
+        admin@example.org
+        """
+
+        result = recover_domains(content)
+
+        expected = [
+            "malware.example",
+            "malware.example",
+            "example.org",
+            "example.org"
+        ]
+
+        self.assertEqual(result, expected)
+
+
+    def test_recover_domains_exclusions(self):
+        # Exclude invalid URLs, invalid emails and IP-based hosts.
+        content = """
+        https://bad.example:99999
+        admin@@example.org
+        http://192.168.56.20
+        http://[2001:db8::1]
+        """
+
+        result = recover_domains(content)
+        
+        expected = []
+
+        self.assertEqual(result, expected)
+
+
+    def test_embedded_email_in_url(self):
+        # Recover only the hostname, not email-like text in the URL path.
+        content = "https://example.com/path/analyst@other.example"
+
+        result = recover_domains(content)
+                
+        expected = ["example.com"]
+
+        self.assertEqual(result, expected)
+
+
+    def test_combined_domain_extraction(self):
+        # Combine standalone and recovered domains without double-counting matches.
+        content = """
+        Domain: malware.example
+        URL: https://malware.example/payload.exe
+        Email: analyst@malware.example
+        URL: https://backup.example.org/file.zip
+        Email: Admin@EXAMPLE.NET
+        """
+
+        result = extract_domains(content)
+
+        self.assertEqual(result["total_matches"], 5)
+        self.assertEqual(result["unique_count"], 3)
+        self.assertEqual(result["duplicate_count"], 2)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["filtered_count"], 0)
+        self.assertEqual(
+            result["indicators"], 
+            [
+                "backup.example.org",
+                "example.net",
+                "malware.example"
+            ]
+        )
+        self.assertEqual(result["invalid_indicators"], [])
+        self.assertEqual(result["filtered_indicators"], [])
+
+
+    # ─────────────────────────────────────────────────────
+    # Filename filtering test cases
+    # ─────────────────────────────────────────────────────
+    def test_is_likely_filename(self):
+        # Require both a known extension and filename-related context.
+        test_cases = [
+            ("payload.exe", "Filename: ", True),
+            ("invoice.PDF", "ATTACHMENT:\t", True),
+            ("archive.zip", "File : ", True),
+            ("archive.zip", "Domain: ", False),
+            ("payload.exe", "", False),
+            ("server.example", "File: ", False),
+            ("payload.exe", "Profile: ", False),
+            ("payload.exe", "File: unrelated ", False),
+        ]
+
+        for candidate, context, expected in test_cases:
+            with self.subTest(candidate=candidate, context=context):
+
+                result = is_likely_filename(candidate, context)
+                self.assertEqual(result, expected)
+
+
+    def test_filename_filtering(self):
+        # Classify filenames as filtered rather than valid or invalid domains.
+        content = """
+        Filename: payload.exe
+        Attachment: invoice.pdf
+        File: archive.zip
+        """
+
+        result = extract_domains(content)
+
+        self.assertEqual(result["total_matches"], 3)
+        self.assertEqual(result["unique_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["filtered_count"], 3)
+        self.assertEqual(result["indicators"], [])
+        self.assertEqual(result["invalid_indicators"], [])
+        self.assertEqual(
+            result["filtered_indicators"], 
+            [
+                "archive.zip",
+                "invoice.pdf",
+                "payload.exe"
+            ]
+        )
+
+
+    def test_preserve_filename_like_domains(self):
+        # Filter individual filename occurrences without blacklisting legitimate domains.
+        content = """
+        File: archive.zip
+        Domain: archive.zip
+        URL: https://archive.zip/download.exe
+        Email: analyst@archive.zip
+        """
+
+        result = extract_domains(content)
+        
+        self.assertEqual(result["total_matches"], 4)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["duplicate_count"], 2)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["filtered_count"], 1)
+        self.assertEqual(
+            result["indicators"], 
+            ["archive.zip"]
+        )
+        self.assertEqual(result["invalid_indicators"], [])
+        self.assertEqual(
+            result["filtered_indicators"], 
+            ["archive.zip"]
+        )
+
+
+    def test_mixed_domain_classification(self):
+        # Check valid, invalid, duplicate and filtered occurrences together.
+        content = """
+        URL: https://malware.example/payload.exe
+        Filename: payload.exe
+        Domain: -bad.example
+        Domain: malware.example
+        """
+
+        result = extract_domains(content)
+                
+        self.assertEqual(result["total_matches"], 4)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["duplicate_count"], 1)
+        self.assertEqual(result["invalid_count"], 1)
+        self.assertEqual(result["filtered_count"], 1)
+        self.assertEqual(
+            result["indicators"], 
+            ["malware.example"]
+        )
+        self.assertEqual(
+            result["invalid_indicators"], 
+            ["-bad.example"]
+        )
+        self.assertEqual(
+            result["filtered_indicators"], 
+            ["payload.exe"]
+        )
+
+
+    def test_repeated_filtered_filenames(self):
+        # Count repeated filtered filenames separately from valid duplicates.
+        content = """
+        Filename: payload.exe
+        Filename: payload.exe
+        """
+
+        result = extract_domains(content)
+        
+        self.assertEqual(result["total_matches"], 2)
+        self.assertEqual(result["unique_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["filtered_count"], 2)
+        self.assertEqual(result["indicators"], [])
+        self.assertEqual(result["invalid_indicators"], [])
+        self.assertEqual(
+            result["filtered_indicators"], 
+            [
+                "payload.exe",
+                "payload.exe"
+            ]
+        )
                 
 
 # Run the tests when this file is executed directly.
