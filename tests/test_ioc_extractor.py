@@ -1,4 +1,8 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from io import StringIO
+from contextlib import redirect_stdout
 
 from modules.ioc_extractor import (
     extract_ipv4,
@@ -12,7 +16,9 @@ from modules.ioc_extractor import (
     is_valid_url,
     mask_urls_and_emails,
     recover_domains,
-    is_likely_filename
+    is_likely_filename,
+    analyze_ioc,
+    print_category_report
 )
 
 
@@ -1108,7 +1114,266 @@ class TestIOCExtractor(unittest.TestCase):
                 "payload.exe"
             ]
         )
-                
+
+
+    # ─────────────────────────────────────────────────────
+    # Integration and reporting test cases
+    # ─────────────────────────────────────────────────────
+    def test_analyze_ioc_integration(self):
+        content = """
+        IP: 192.168.56.20
+        MD5: d41d8cd98f00b204e9800998ecf8427e
+        SHA1: da39a3ee5e6b4b0d3255bfef95601890afd80709
+        SHA256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+        Email: analyst@malware.example
+        URL: https://malware.example/login
+        Domain: malware.example
+        """
+
+        # Use an isolated input file without changing the repository.
+        with TemporaryDirectory() as temp_dir:
+            file_path = Path(temp_dir) / "test_iocs.txt"
+            file_path.write_text(content, encoding="utf-8")
+
+            output = StringIO()
+
+            # Capture the printed report while running the analysis.
+            with redirect_stdout(output):
+                result = analyze_ioc(file_path)
+
+            report = output.getvalue()
+
+        self.assertEqual(
+            set(result.keys()),
+            {"ipv4", "md5", "sha1", "sha256",
+            "emails", "urls", "domains"}
+        )
+        self.assertEqual(
+            result["ipv4"]["indicators"],
+            ["192.168.56.20"]
+        )
+        self.assertEqual(
+            result["md5"]["indicators"],
+            ["d41d8cd98f00b204e9800998ecf8427e"]
+        )
+        self.assertEqual(
+            result["sha1"]["indicators"],
+            ["da39a3ee5e6b4b0d3255bfef95601890afd80709"]
+        )
+        self.assertEqual(
+            result["sha256"]["indicators"],
+            ["e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"]
+        )
+        self.assertEqual(
+            result["emails"]["indicators"],
+            ["analyst@malware.example"]
+        )
+        self.assertEqual(
+            result["urls"]["indicators"],
+            ["https://malware.example/login"]
+        )
+        self.assertEqual(
+            result["domains"]["indicators"],
+            ["malware.example"]
+        )
+
+        # Check total, unique and duplicate counts for each category.
+        expected_stats = {
+            "ipv4": (1, 1, 0),
+            "md5": (1, 1, 0),
+            "sha1": (1, 1, 0),
+            "sha256": (1, 1, 0),
+            "emails": (1, 1, 0),
+            "urls": (1, 1, 0),
+            "domains": (3, 1, 2),
+        }
+
+        for category, (total, unique, duplicate) in expected_stats.items():
+            with self.subTest(category=category):
+                self.assertEqual(result[category]["total_matches"], total)
+                self.assertEqual(result[category]["unique_count"], unique)
+                self.assertEqual(result[category]["duplicate_count"], duplicate)
+
+        expected_lines = [
+            "========== IOC EXTRACTION REPORT ==========",
+            "=== IPv4 Extraction ===",
+            "=== MD5 Extraction ===",
+            "=== SHA-1 Extraction ===",
+            "=== SHA-256 Extraction ===",
+            "=== Email Extraction ===",
+            "=== URL Extraction ===",
+            "=== Domain Extraction ===",
+            "========== EXTRACTION SUMMARY ==========",
+            "IOC categories analyzed: 7",
+            "Total unique indicators across categories: 7",
+        ]
+
+        for line in expected_lines:
+            with self.subTest(line=line):
+                self.assertIn(line, report)
+
+
+    def test_analyze_empty_file(self):
+        # Use an isolated input file without changing the repository.
+        with TemporaryDirectory() as temp_dir:
+            file_path = Path(temp_dir) / "test_iocs.txt"
+            file_path.write_text("", encoding="utf-8")
+
+            output = StringIO()
+
+            # Capture the printed report while running the analysis.
+            with redirect_stdout(output):
+                result = analyze_ioc(file_path)
+
+            report = output.getvalue()
+
+        self.assertEqual(
+            set(result.keys()),
+            {"ipv4", "md5", "sha1", "sha256",
+            "emails", "urls", "domains"}
+        )
+
+        for category, data in result.items():
+            with self.subTest(category=category):
+                self.assertEqual(data["indicators"], [])
+                self.assertEqual(data["total_matches"], 0)
+                self.assertEqual(data["unique_count"], 0)
+                self.assertEqual(data["duplicate_count"], 0)
+
+                # Check optional fields only for categories that support them.
+                if "invalid_indicators" in data:
+                    self.assertEqual(data["invalid_indicators"], [])
+
+                if "filtered_indicators" in data:
+                    self.assertEqual(data["filtered_indicators"], [])
+
+                for key in ("valid_matches", "invalid_matches",
+                            "invalid_count", "filtered_count"):
+                    if key in data:
+                        self.assertEqual(data[key], 0)
+
+        # Check empty sections once across the full report.
+        self.assertEqual(report.count("Valid indicators:\nNone"), 7)
+        self.assertEqual(report.count("Invalid indicators:\nNone"), 4)
+        self.assertEqual(report.count("Filtered indicators:\nNone"), 1)
+
+        expected_lines = [
+            "========== IOC EXTRACTION REPORT ==========",
+            "=== IPv4 Extraction ===",
+            "=== MD5 Extraction ===",
+            "=== SHA-1 Extraction ===",
+            "=== SHA-256 Extraction ===",
+            "=== Email Extraction ===",
+            "=== URL Extraction ===",
+            "=== Domain Extraction ===",
+            "========== EXTRACTION SUMMARY ==========",
+            "IOC categories analyzed: 7",
+            "Total unique indicators across categories: 0",
+        ]
+
+        for line in expected_lines:
+            with self.subTest(line=line):
+                self.assertIn(line, report)
+
+
+    def test_hash_category_report(self):
+        content = "d41d8cd98f00b204e9800998ecf8427e"
+        pattern = r"\b[a-fA-F0-9]{32}\b"
+
+        data = extract_hashes(content, pattern)
+
+        output = StringIO()
+
+        with redirect_stdout(output):
+            print_category_report("MD5", data)
+
+        report = output.getvalue()
+
+        self.assertIn("=== MD5 Extraction ===", report)
+        self.assertIn(
+            "Valid indicators:\nd41d8cd98f00b204e9800998ecf8427e", 
+            report)
+        self.assertIn("Total matches: 1", report)
+        self.assertIn("Valid matches: 1", report)
+        self.assertIn("Unique indicators: 1", report)
+        self.assertIn("Duplicate matches: 0", report)
+
+        # Hash reports should omit unsupported sections and statistics.
+        self.assertNotIn("Invalid indicators:", report)
+        self.assertNotIn("Filtered indicators:", report)
+        self.assertNotIn("Invalid matches:", report)
+        self.assertNotIn("Filtered matches:", report)
+
+
+    def test_domain_category_report(self):
+        # Verify all three indicator sections and duplicate counting.
+        content = """
+        Domain: malware.example
+        Domain: -bad.example
+        Filename: payload.exe
+        Domain: MALWARE.EXAMPLE
+        """
+
+        data = extract_domains(content)
+
+        output = StringIO()
+
+        with redirect_stdout(output):
+            print_category_report("Domain", data)
+
+        report = output.getvalue()
+
+        self.assertIn("=== Domain Extraction ===", report)
+        self.assertIn(
+            "Valid indicators:\nmalware.example",
+            report
+        )
+        self.assertIn(
+            "Invalid indicators:\n-bad.example",
+            report
+        )
+        self.assertIn(
+            "Filtered indicators:\npayload.exe",
+            report
+        )
+        self.assertIn("Total matches: 4", report)
+        self.assertIn("Valid matches: 2", report)
+        self.assertIn("Unique indicators: 1", report)
+        self.assertIn("Duplicate matches: 1", report)
+        self.assertIn("Invalid matches: 1", report)
+        self.assertIn("Filtered matches: 1", report)
+
+
+    def test_ipv4_category_report(self):
+        # Verify the invalid_matches fallback used by IPv4 results.
+        content = "192.168.56.20 999.999.999.999"
+
+        data = extract_ipv4(content)
+
+        output = StringIO()
+
+        with redirect_stdout(output):
+            print_category_report("IPv4", data)
+
+        report = output.getvalue()
+
+        self.assertIn("=== IPv4 Extraction ===", report)
+        self.assertIn(
+            "Valid indicators:\n192.168.56.20",
+            report
+        )
+        self.assertIn(
+            "Invalid indicators:\n999.999.999.999",
+            report
+        )
+        self.assertIn("Total matches: 2", report)
+        self.assertIn("Valid matches: 1", report)
+        self.assertIn("Unique indicators: 1", report)
+        self.assertIn("Duplicate matches: 0", report)
+        self.assertIn("Invalid matches: 1", report)
+        self.assertNotIn("Filtered indicators:", report)
+        self.assertNotIn("Filtered matches:", report)
+
 
 # Run the tests when this file is executed directly.
 if __name__ == "__main__":
