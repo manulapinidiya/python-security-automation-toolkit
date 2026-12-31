@@ -1,0 +1,779 @@
+import unittest
+
+from modules.ioc_extractor import (
+    extract_ipv4,
+    extract_hashes,
+    extract_emails,
+    extract_urls,
+    clean_url,
+    extract_domains
+)
+
+
+# Unit tests for IOC Extractor.
+class TestIOCExtractor(unittest.TestCase):
+    # ─────────────────────────────────────────────────────
+    # Email Extraction test cases
+    # ─────────────────────────────────────────────────────
+    def test_valid_email_extraction(self):
+        content = "Suspicious sender: admin@example.com"
+
+        result = extract_emails(content)
+
+        self.assertEqual(
+            result["indicators"],
+            ["admin@example.com"]
+        )
+
+        self.assertEqual(result["total_matches"], 1)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], [])
+
+
+    def test_multiple_emails(self):
+        content = """
+        admin@example.com
+        analyst@example.org
+        security@example.net
+        """
+
+        result = extract_emails(content)
+
+        self.assertEqual(
+            result["indicators"],
+            [
+                "admin@example.com",
+                "analyst@example.org",
+                "security@example.net"
+            ]
+        )
+
+        self.assertEqual(result["total_matches"], 3)
+        self.assertEqual(result["unique_count"], 3)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], [])
+
+
+    def test_duplicate_emails(self):
+        # Repeated occurrences should count as duplicates, not unique indicators.
+        content = """
+        admin@example.com
+        admin@example.com
+        admin@example.com
+        """
+
+        result = extract_emails(content)
+        
+        self.assertEqual(
+            result["indicators"],
+            ["admin@example.com"]
+        )
+
+        self.assertEqual(result["total_matches"], 3)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 2)
+        self.assertEqual(result["invalid_indicators"], [])
+
+
+    def test_email_domain_normalization(self):
+        # Normalize the domain before removing duplicates.
+        content = """
+            Admin@EXAMPLE.COM
+            Admin@Example.Com
+            Admin@example.com
+            """
+
+        result = extract_emails(content)
+
+        self.assertEqual(
+            result["indicators"],
+            ["Admin@example.com"]
+        )
+
+        self.assertEqual(result["total_matches"], 3)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 2)
+        self.assertEqual(result["invalid_indicators"], [])
+
+
+    def test_email_local_part_case(self):
+        # Preserve local-part capitalization when removing duplicates.
+        content = """
+        Admin@EXAMPLE.COM
+        Admin@example.com
+        admin@example.com
+        """
+
+        result = extract_emails(content)
+
+        self.assertEqual(
+            result["indicators"],
+            [
+                "Admin@example.com",
+                "admin@example.com"
+            ]
+        )
+
+        self.assertEqual(result["total_matches"], 3)
+        self.assertEqual(result["unique_count"], 2)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 1)
+        self.assertEqual(result["invalid_indicators"], [])
+
+
+    def test_invalid_emails(self):
+        # Reject malformed candidates without extracting valid-looking substrings.
+        content = """
+        admin@@example.com
+        admin@other@example.com
+        admin@bad_domain.com
+        john..doe@example.com
+        """
+
+        result = extract_emails(content)
+        
+        self.assertEqual(
+            result["indicators"], [])
+
+        self.assertEqual(result["total_matches"], 4)
+        self.assertEqual(result["unique_count"], 0)
+        self.assertEqual(result["invalid_count"], 4)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], 
+                        [
+                            "admin@@example.com",
+                            "admin@bad_domain.com",
+                            "admin@other@example.com",
+                            "john..doe@example.com"
+                        ])
+
+
+    def test_email_regex_boundaries(self):
+        # Ignore trailing punctuation and avoid partial matches in malformed tokens.
+        content = """
+        Contact: analyst@example.net.
+        Invalid: admin@example.com123
+        """
+
+        result = extract_emails(content)
+                
+        self.assertEqual(
+            result["indicators"],
+            ["analyst@example.net"]
+        )
+
+        self.assertEqual(result["total_matches"], 1)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], [])
+
+
+    def test_empty_email_input(self):
+        content = ""
+
+        result = extract_emails(content)
+                        
+        self.assertEqual(
+            result["indicators"], [])
+
+        self.assertEqual(result["total_matches"], 0)
+        self.assertEqual(result["unique_count"], 0)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], [])
+
+
+    # ─────────────────────────────────────────────────────
+    # URL extraction test cases
+    # ─────────────────────────────────────────────────────
+    def test_valid_url_extraction(self):
+        content = "Visit https://example.com/login"
+
+        result = extract_urls(content)
+
+        self.assertEqual(
+            result["indicators"],
+            ["https://example.com/login"]
+        )
+
+        self.assertEqual(result["total_matches"], 1)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], [])
+
+
+    def test_multiple_urls(self):
+        # Match HTTP and HTTPS schemes regardless of capitalization.
+        content = """
+        http://example.org/file
+        https://example.com/login
+        HTTPS://EXAMPLE.NET
+        """
+
+        result = extract_urls(content)
+        
+        self.assertEqual(
+            result["indicators"],
+            [
+                "HTTPS://EXAMPLE.NET",
+                "http://example.org/file",
+                "https://example.com/login"
+            ]
+        )
+
+        self.assertEqual(result["total_matches"], 3)
+        self.assertEqual(result["unique_count"], 3)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], [])
+
+
+    def test_duplicate_urls(self):
+        # Remove trailing punctuation before checking for duplicates.
+        content = """
+        https://example.com/login
+        https://example.com/login.
+        (https://example.com/login),
+        """
+
+        result = extract_urls(content)
+        
+        self.assertEqual(
+            result["indicators"],
+            ["https://example.com/login"]
+        )
+
+        self.assertEqual(result["total_matches"], 3)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 2)
+        self.assertEqual(result["invalid_indicators"], [])
+
+
+    def test_url_case_preservation(self):
+        # Preserve capitalization in URL paths and query values.
+        content = """
+        https://example.com/Login
+        https://example.com/login
+        https://example.com/?user=Admin
+        https://example.com/?user=admin
+        """
+
+        result = extract_urls(content)
+        
+        self.assertEqual(
+            result["indicators"],
+            [
+                "https://example.com/?user=Admin",
+                "https://example.com/?user=admin",
+                "https://example.com/Login",
+                "https://example.com/login"
+            ]
+        )
+
+        self.assertEqual(result["total_matches"], 4)
+        self.assertEqual(result["unique_count"], 4)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], [])
+
+
+    def test_ip_based_urls(self):
+        # Accept IP-based hosts and preserve required IPv6 brackets.
+        content = """
+        http://192.168.56.20:8080/login
+        http://[2001:db8::1]
+        (http://[2001:db8::1])
+        """
+
+        result = extract_urls(content)
+        
+        self.assertEqual(
+            result["indicators"],
+            [
+                "http://192.168.56.20:8080/login",
+                "http://[2001:db8::1]"
+            ]
+        )
+
+        self.assertEqual(result["total_matches"], 3)
+        self.assertEqual(result["unique_count"], 2)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 1)
+        self.assertEqual(result["invalid_indicators"], [])
+
+
+    def test_invalid_urls(self):
+        # Reject malformed hosts and invalid port values.
+        content = """
+        https://!!!
+        https://-example.com
+        https://example.com:99999
+        https://example.com:abc
+        https://example.com:0
+        """
+
+        result = extract_urls(content)
+        
+        self.assertEqual(result["indicators"], [])
+
+        self.assertEqual(result["total_matches"], 5)
+        self.assertEqual(result["unique_count"], 0)
+        self.assertEqual(result["invalid_count"], 5)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], 
+                        [
+                            "https://!!!",
+                            "https://-example.com",
+                            "https://example.com:0",
+                            "https://example.com:99999",
+                            "https://example.com:abc"
+                        ])
+
+    
+    def test_unsupported_url_schemes(self):
+        # Unsupported schemes are ignored rather than counted as invalid matches.
+        content = """
+        ftp://example.com/file
+        example.com
+        """
+
+        result = extract_urls(content)
+        
+        self.assertEqual(result["indicators"], [])
+
+        self.assertEqual(result["total_matches"], 0)
+        self.assertEqual(result["unique_count"], 0)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], [])
+
+
+    def test_empty_url_input(self):
+        content = ""
+
+        result = extract_urls(content)
+                
+        self.assertEqual(result["indicators"], [])
+
+        self.assertEqual(result["total_matches"], 0)
+        self.assertEqual(result["unique_count"], 0)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], [])
+
+
+    def test_clean_url(self):
+        # Check punctuation removal while preserving meaningful URL characters.
+        test_cases = [
+            ("https://example.com/login).", "https://example.com/login"),
+            ("http://[2001:db8::1]", "http://[2001:db8::1]"),
+            ("http://[2001:db8::1]]", "http://[2001:db8::1]"),
+            ("https://example.com/file(1)", "https://example.com/file(1)"),
+            ("https://example.com/?q=admin!", "https://example.com/?q=admin!"),
+            ("https://example.com/search?", "https://example.com/search?"),
+            ("", "")
+        ]
+
+        # Run each cleaning case as a separate subtest.
+        for original, expected in test_cases:
+            with self.subTest(original=original):
+                self.assertEqual(clean_url(original), expected)
+
+
+    # ─────────────────────────────────────────────────────
+    # Domain extraction test cases
+    # ─────────────────────────────────────────────────────
+    def test_valid_domain_extraction(self):
+        content = "C2 domain: malware.example"
+
+        result = extract_domains(content)
+
+        self.assertEqual(
+            result["indicators"],
+            ["malware.example"]
+        )
+
+        self.assertEqual(result["total_matches"], 1)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], [])
+        self.assertEqual(result["filtered_indicators"], [])
+        self.assertEqual(result["filtered_count"], 0)
+
+
+    def test_multiple_domains(self):
+        content = """
+        example.com
+        login.example.org
+        c2.server.example
+        """
+
+        result = extract_domains(content)
+
+        self.assertEqual(
+            result["indicators"],
+            [
+                "c2.server.example",
+                "example.com",
+                "login.example.org"
+            ]
+        )
+
+        self.assertEqual(result["total_matches"], 3)
+        self.assertEqual(result["unique_count"], 3)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], [])
+        self.assertEqual(result["filtered_indicators"], [])
+        self.assertEqual(result["filtered_count"], 0)
+
+
+    def test_duplicate_domains(self):
+        content = """
+        malware.example
+        malware.example
+        malware.example
+        """
+
+        result = extract_domains(content)
+
+        self.assertEqual(
+            result["indicators"],
+            ["malware.example"]
+        )
+
+        self.assertEqual(result["total_matches"], 3)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 2)
+        self.assertEqual(result["invalid_indicators"], [])
+        self.assertEqual(result["filtered_indicators"], [])
+        self.assertEqual(result["filtered_count"], 0)
+
+
+    def test_domain_normalization(self):
+        # Normalize domain capitalization before removing duplicates.
+        content = """
+        malware.example
+        MALWARE.EXAMPLE
+        Malware.Example
+        """
+
+        result = extract_domains(content)
+
+        self.assertEqual(
+            result["indicators"],
+            ["malware.example"]
+        )
+
+        self.assertEqual(result["total_matches"], 3)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 2)
+        self.assertEqual(result["invalid_indicators"], [])
+        self.assertEqual(result["filtered_indicators"], [])
+        self.assertEqual(result["filtered_count"], 0)
+
+
+    def test_invalid_domains(self):
+        # Reject invalid label characters, empty labels and misplaced hyphens.
+        content = """
+        -bad.example
+        bad..example
+        bad_example.com
+        server-.example
+        """
+
+        result = extract_domains(content)
+
+        self.assertEqual(
+            result["indicators"], [])
+
+        self.assertEqual(result["total_matches"], 4)
+        self.assertEqual(result["unique_count"], 0)
+        self.assertEqual(result["invalid_count"], 4)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], 
+                        [
+                            "-bad.example",
+                            "bad..example",
+                            "bad_example.com",
+                            "server-.example"
+                        ])
+        self.assertEqual(result["filtered_indicators"], [])
+        self.assertEqual(result["filtered_count"], 0)
+
+
+    def test_domain_regex_boundaries(self):
+        # Avoid partial domain matches and exclude numeric IP addresses.
+        content = """
+        Contact: example.com.
+        Invalid: example.com123
+        IP: 192.168.56.20
+        """
+
+        result = extract_domains(content)
+
+        self.assertEqual(
+            result["indicators"],
+            ["example.com"]
+        )
+
+        self.assertEqual(result["total_matches"], 1)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], [])
+        self.assertEqual(result["filtered_indicators"], [])
+        self.assertEqual(result["filtered_count"], 0)
+
+
+    def test_mixed_domain_candidates(self):
+        # Count invalid candidates separately from duplicate valid domains.
+        content = """
+        example.com
+        -bad.example
+        EXAMPLE.COM
+        """
+
+        result = extract_domains(content)
+
+        self.assertEqual(
+            result["indicators"],
+            ["example.com"]
+        )
+
+        self.assertEqual(result["total_matches"], 3)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["invalid_count"], 1)
+        self.assertEqual(result["duplicate_count"], 1)
+        self.assertEqual(result["invalid_indicators"], ["-bad.example"])
+        self.assertEqual(result["filtered_indicators"], [])
+        self.assertEqual(result["filtered_count"], 0)
+
+
+    def test_ip_address_exclusion(self):
+        # Do not treat valid or invalid IPv4 addresses as domains.
+        content = """
+        192.168.56.20
+        999.999.999.999
+        """
+
+        result = extract_domains(content)
+
+        self.assertEqual(
+            result["indicators"], [])
+
+        self.assertEqual(result["total_matches"], 0)
+        self.assertEqual(result["unique_count"], 0)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], [])
+        self.assertEqual(result["filtered_indicators"], [])
+        self.assertEqual(result["filtered_count"], 0)
+
+
+    def test_empty_domain_input(self):
+        content = ""
+
+        result = extract_domains(content)
+
+        self.assertEqual(
+            result["indicators"], [])
+
+        self.assertEqual(result["total_matches"], 0)
+        self.assertEqual(result["unique_count"], 0)
+        self.assertEqual(result["invalid_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+        self.assertEqual(result["invalid_indicators"], [])
+        self.assertEqual(result["filtered_indicators"], [])
+        self.assertEqual(result["filtered_count"], 0)
+
+
+    # ─────────────────────────────────────────────────────
+    # IPv4 extraction test cases
+    # ─────────────────────────────────────────────────────
+    def test_valid_ipv4_extraction(self):
+        content = "192.168.56.20 203.0.113.45"
+
+        result = extract_ipv4(content)
+
+        self.assertEqual(
+            result["indicators"],
+            ["192.168.56.20", "203.0.113.45"]
+        )
+
+        self.assertEqual(result["invalid_indicators"], [])
+        self.assertEqual(result["total_matches"], 2)
+        self.assertEqual(result["valid_matches"], 2)
+        self.assertEqual(result["invalid_matches"], 0)
+        self.assertEqual(result["unique_count"], 2)
+        self.assertEqual(result["duplicate_count"], 0)
+
+
+    def test_mixed_ipv4_candidates(self):
+        # Count invalid addresses separately from duplicate valid addresses.
+        content = """
+        192.168.56.20
+        203.0.113.45
+        192.168.56.20
+        999.168.1.20
+        192.168.300.1
+        """
+
+        result = extract_ipv4(content)
+
+        self.assertEqual(
+            result["indicators"],
+            ["192.168.56.20", "203.0.113.45"]
+        )
+
+        self.assertEqual(result["invalid_indicators"], ["999.168.1.20", "192.168.300.1"])
+        self.assertEqual(result["total_matches"], 5)
+        self.assertEqual(result["valid_matches"], 3)
+        self.assertEqual(result["invalid_matches"], 2)
+        self.assertEqual(result["unique_count"], 2)
+        self.assertEqual(result["duplicate_count"], 1)
+
+
+    def test_empty_ipv4_input(self):
+        content = ""
+
+        result = extract_ipv4(content)
+
+        self.assertEqual(
+            result["indicators"], [])
+
+        self.assertEqual(result["invalid_indicators"], [])
+        self.assertEqual(result["total_matches"], 0)
+        self.assertEqual(result["valid_matches"], 0)
+        self.assertEqual(result["invalid_matches"], 0)
+        self.assertEqual(result["unique_count"], 0)
+        self.assertEqual(result["duplicate_count"], 0)
+
+
+    # ─────────────────────────────────────────────────────
+    # Hash extraction test cases
+    # ─────────────────────────────────────────────────────
+    def test_md5_extraction(self):
+        # Normalize uppercase and lowercase MD5 hashes before deduplication.
+        content = """
+        d41d8cd98f00b204e9800998ecf8427e
+        D41D8CD98F00B204E9800998ECF8427E
+        """
+
+        pattern = r"\b[a-fA-F0-9]{32}\b"
+
+        result = extract_hashes(content, pattern)
+
+        self.assertEqual(
+            result["indicators"],
+            ["d41d8cd98f00b204e9800998ecf8427e"]
+        )
+
+        self.assertEqual(result["total_matches"], 2)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["duplicate_count"], 1)
+
+
+    def test_sha1_extraction(self):
+        # Check SHA-1 extraction and case-insensitive deduplication.
+        content = """
+        da39a3ee5e6b4b0d3255bfef95601890afd80709
+        DA39A3EE5E6B4B0D3255BFEF95601890AFD80709
+        """
+
+        pattern = r"\b[a-fA-F0-9]{40}\b"
+
+        result = extract_hashes(content, pattern)
+
+        self.assertEqual(
+            result["indicators"],
+            ["da39a3ee5e6b4b0d3255bfef95601890afd80709"]
+        )
+
+        self.assertEqual(result["total_matches"], 2)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["duplicate_count"], 1)
+
+
+    def test_sha256_extraction(self):
+        # Check SHA-256 extraction and case-insensitive deduplication.
+        content = """
+        e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+        E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855
+        """
+
+        pattern = r"\b[a-fA-F0-9]{64}\b"
+
+        result = extract_hashes(content, pattern)
+
+        self.assertEqual(
+            result["indicators"],
+            ["e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"]
+        )
+
+        self.assertEqual(result["total_matches"], 2)
+        self.assertEqual(result["unique_count"], 1)
+        self.assertEqual(result["duplicate_count"], 1)
+
+
+    def test_invalid_hash_candidates(self):
+        # Test invalid candidates for all three supported hash lengths.
+        test_cases = [
+            (32, r"\b[a-fA-F0-9]{32}\b"),
+            (40, r"\b[a-fA-F0-9]{40}\b"),
+            (64, r"\b[a-fA-F0-9]{64}\b")
+        ]
+
+        for length, pattern in test_cases:
+            with self.subTest(length=length):
+
+                # Generate candidates with incorrect lengths or non-hex characters.
+                too_short = "a" * (length - 1)
+                too_long = "a" * (length + 1)
+                invalid_chars = "g" * length
+
+                content = f"{too_short} {too_long} {invalid_chars}"
+
+                result = extract_hashes(content, pattern)
+
+                self.assertEqual(result["indicators"], [])
+                self.assertEqual(result["total_matches"], 0)
+                self.assertEqual(result["unique_count"], 0)
+                self.assertEqual(result["duplicate_count"], 0)
+
+
+    def test_empty_hash_input(self):
+        # Verify that empty input returns no matches for every hash type.
+        test_cases = [
+            (32, r"\b[a-fA-F0-9]{32}\b"),
+            (40, r"\b[a-fA-F0-9]{40}\b"),
+            (64, r"\b[a-fA-F0-9]{64}\b")
+        ]
+
+        content = ""
+
+        for length, pattern in test_cases:
+            with self.subTest(length=length):
+
+                result = extract_hashes(content, pattern)
+
+                self.assertEqual(result["indicators"], [])
+                self.assertEqual(result["total_matches"], 0)
+                self.assertEqual(result["unique_count"], 0)
+                self.assertEqual(result["duplicate_count"], 0)
+                
+
+# Run the tests when this file is executed directly.
+if __name__ == "__main__":
+    unittest.main()
