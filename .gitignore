@@ -9,6 +9,9 @@ __pycache__/
 # C extensions
 *.so
 
+# Generated reports
+reports/
+
 # Distribution / packaging
 .Python
 build/
