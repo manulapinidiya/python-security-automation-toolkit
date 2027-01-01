@@ -2,6 +2,7 @@ import re
 import ipaddress
 from urllib.parse import urlsplit
 import json
+import csv
 
 # Lookarounds prevent partial matches inside larger email-like tokens.
 EMAIL_PATTERN = (
@@ -453,6 +454,19 @@ def print_category_report(label, data):
 def export_json(results, output_path):
     with open(output_path, "w", encoding="utf-8") as file:
         json.dump(results, file, indent=4)
+
+    print(f"[+] IOC results exported to {output_path}")
+
+
+def export_csv(results, output_path):
+    with open(output_path, "w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+
+        writer.writerow(["ioc_type", "indicator"])
+
+        for ioc_type, data in results.items():
+            for indicator in data["indicators"]:
+                writer.writerow([ioc_type, indicator])
 
     print(f"[+] IOC results exported to {output_path}")
 
