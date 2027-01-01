@@ -3,11 +3,10 @@ from modules.ssh_analyzer import analyze_failed_logs
 from modules.ioc_extractor import analyze_ioc
 
 
-# Entry point for the security automation toolkit.
 def main():
     print("=== Python Security Automation Toolkit ===")
 
-    # Resolve sample file paths relative to the script's directory.
+    # Resolve sample paths relative to this script, not the working directory.
     base_dir = Path(__file__).resolve().parent
     sample_dir = base_dir / "sample_data"
 
@@ -24,7 +23,6 @@ def main():
         if option == "1":
             print("Running SSH Log Analyzer...\n")
 
-            # Run the SSH analyzer with the default detection settings.
             analyze_failed_logs(
                 file_path=log_path,
                 year=2026,
@@ -35,7 +33,6 @@ def main():
         elif option == "2":
             print("Running IOC Extractor...\n")
 
-            # Run IOC Extractor
             analyze_ioc(ioc_path)
 
         elif option == "0":
@@ -46,6 +43,5 @@ def main():
             print("Invalid selection! Please enter 1, 2, or 0.")
 
 
-# Run the toolkit only when this script is executed directly.
 if __name__ == "__main__":
     main()

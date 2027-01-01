@@ -2,11 +2,10 @@ import re
 import ipaddress
 from datetime import datetime
 
-# Coordinate log parsing, detection, and reporting.
 def analyze_failed_logs(file_path, year, threshold=3, time_window=60):
     try:
         with open(file_path, "r", encoding="utf-8") as log_file:
-            # Parse the file line by line without loading all raw logs into memory.
+            # Read logs line by line to avoid loading the whole file into memory.
             failed_ips, valid_count, invalid_count, skipped_count = parse_failed_logs(log_file, year)
 
     except FileNotFoundError:
@@ -22,7 +21,6 @@ def analyze_failed_logs(file_path, year, threshold=3, time_window=60):
     print_report(failed_ips, valid_count, invalid_count, skipped_count, alerts)
 
 
-# Group valid failed login timestamps by normalized source IP.
 def parse_failed_logs(logs, year):
     failed_ips = {}
     valid_count = 0
@@ -30,12 +28,10 @@ def parse_failed_logs(logs, year):
     skipped_count = 0
 
     for log in logs:
-        # Ignore entries unrelated to failed password authentication.
         if "Failed password" not in log:
             skipped_count += 1
             continue
 
-        # Extract the source address from the SSH log entry.
         match = re.search(r"from (\S+) port", log)
 
         if match:
@@ -43,11 +39,11 @@ def parse_failed_logs(logs, year):
             raw_time = log[:15]
 
             try:
-                # Validate the IP and normalize its representation.
+                # Normalize equivalent IPv6 addresses so they share one key.
                 address = ipaddress.ip_address(ip)
                 ip = str(address)
 
-                # Traditional syslog timestamps do not include a year.
+                # Traditional syslog timestamps omit the year.
                 timestamp = datetime.strptime(
                     f"{year} {raw_time}", "%Y %b %d %H:%M:%S"
                 )
@@ -55,7 +51,6 @@ def parse_failed_logs(logs, year):
                 valid_count += 1
 
             except ValueError:
-                # Skip malformed IP addresses or timestamps.
                 invalid_count += 1
                 continue
 
@@ -65,15 +60,13 @@ def parse_failed_logs(logs, year):
             failed_ips[ip].append(timestamp)
 
         else:
-            # A failed login without a source address is malformed.
+            # Count failed logins with no source address as invalid.
             invalid_count += 1
 
     return failed_ips, valid_count, invalid_count, skipped_count
 
 
-# Detect the first qualifying burst of failed logins for each IP.
 def detect_brute_force(failed_ips, threshold=3, time_window=60):
-    # Reject invalid detection settings before analyzing any IPs.
     if threshold < 1:
         raise ValueError("Threshold must be at least 1.")
 
@@ -84,21 +77,19 @@ def detect_brute_force(failed_ips, threshold=3, time_window=60):
 
     for ip, timestamps in failed_ips.items():
 
-        # Sort a copy to preserve the original timestamp list.
+        # Sort a copy to preserve the original timestamps.
         timestamps = sorted(timestamps)
 
-        # Skip IPs that have not reached the minimum attempt count.
         if len(timestamps) < threshold:
             continue
 
-        # Slide a window of exactly threshold consecutive attempts.
+        # Check each group of threshold consecutive attempts.
         for i in range(len(timestamps) - threshold + 1):
             first_attempt = timestamps[i]
             last_attempt = timestamps[i + threshold - 1]
 
             seconds = (last_attempt - first_attempt).total_seconds()
 
-            # Include attempts that fall exactly on the time boundary.
             if seconds <= time_window:
                 alert = {
                     "source_ip": ip,
@@ -116,11 +107,9 @@ def detect_brute_force(failed_ips, threshold=3, time_window=60):
     return alerts
 
 
-# Display parsing statistics and potential brute-force alerts.
 def print_report(failed_ips, valid_count, invalid_count, skipped_count, alerts):
     print("=== SSH Failed Login Analysis ===\n")
 
-    # Display each source IP and its attempts in chronological order.
     for ip, timestamps in failed_ips.items():
         print("IP:", ip)
         print("Failed attempts:", len(timestamps))
@@ -151,7 +140,6 @@ def print_report(failed_ips, valid_count, invalid_count, skipped_count, alerts):
 
     print("Total alerts:", len(alerts))
 
-# Allow standalone execution without running on import.
 if __name__ == "__main__":
     analyze_failed_logs(
         file_path="sample_data/auth.log",

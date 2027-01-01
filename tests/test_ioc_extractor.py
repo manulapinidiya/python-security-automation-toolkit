@@ -22,11 +22,8 @@ from modules.ioc_extractor import (
 )
 
 
-# Unit tests for IOC Extractor.
 class TestIOCExtractor(unittest.TestCase):
-    # ─────────────────────────────────────────────────────
-    # Email Extraction test cases
-    # ─────────────────────────────────────────────────────
+    # Email extraction tests
     def test_valid_email_extraction(self):
         content = "Suspicious sender: admin@example.com"
 
@@ -70,7 +67,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_duplicate_emails(self):
-        # Repeated occurrences should count as duplicates, not unique indicators.
         content = """
         admin@example.com
         admin@example.com
@@ -92,7 +88,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_email_domain_normalization(self):
-        # Normalize the domain before removing duplicates.
         content = """
             Admin@EXAMPLE.COM
             Admin@Example.Com
@@ -114,7 +109,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_email_local_part_case(self):
-        # Preserve local-part capitalization when removing duplicates.
         content = """
         Admin@EXAMPLE.COM
         Admin@example.com
@@ -139,7 +133,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_invalid_emails(self):
-        # Reject malformed candidates without extracting valid-looking substrings.
         content = """
         admin@@example.com
         admin@other@example.com
@@ -166,7 +159,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_email_regex_boundaries(self):
-        # Ignore trailing punctuation and avoid partial matches in malformed tokens.
         content = """
         Contact: analyst@example.net.
         Invalid: admin@example.com123
@@ -201,9 +193,7 @@ class TestIOCExtractor(unittest.TestCase):
         self.assertEqual(result["invalid_indicators"], [])
 
 
-    # ─────────────────────────────────────────────────────
-    # URL extraction test cases
-    # ─────────────────────────────────────────────────────
+    # URL extraction tests
     def test_valid_url_extraction(self):
         content = "Visit https://example.com/login"
 
@@ -222,7 +212,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_multiple_urls(self):
-        # Match HTTP and HTTPS schemes regardless of capitalization.
         content = """
         http://example.org/file
         https://example.com/login
@@ -248,7 +237,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_duplicate_urls(self):
-        # Remove trailing punctuation before checking for duplicates.
         content = """
         https://example.com/login
         https://example.com/login.
@@ -270,7 +258,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_url_case_preservation(self):
-        # Preserve capitalization in URL paths and query values.
         content = """
         https://example.com/Login
         https://example.com/login
@@ -298,7 +285,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_ip_based_urls(self):
-        # Accept IP-based hosts and preserve required IPv6 brackets.
         content = """
         http://192.168.56.20:8080/login
         http://[2001:db8::1]
@@ -323,7 +309,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_invalid_urls(self):
-        # Reject malformed hosts and invalid port values.
         content = """
         https://!!!
         https://-example.com
@@ -351,7 +336,6 @@ class TestIOCExtractor(unittest.TestCase):
 
     
     def test_unsupported_url_schemes(self):
-        # Unsupported schemes are ignored rather than counted as invalid matches.
         content = """
         ftp://example.com/file
         example.com
@@ -383,7 +367,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_clean_url(self):
-        # Check punctuation removal while preserving meaningful URL characters.
         test_cases = [
             ("https://example.com/login).", "https://example.com/login"),
             ("http://[2001:db8::1]", "http://[2001:db8::1]"),
@@ -394,15 +377,12 @@ class TestIOCExtractor(unittest.TestCase):
             ("", "")
         ]
 
-        # Run each cleaning case as a separate subtest.
         for original, expected in test_cases:
             with self.subTest(original=original):
                 self.assertEqual(clean_url(original), expected)
 
 
-    # ─────────────────────────────────────────────────────
-    # Domain extraction test cases
-    # ─────────────────────────────────────────────────────
+    # Domain extraction tests
     def test_valid_domain_extraction(self):
         content = "C2 domain: malware.example"
 
@@ -473,7 +453,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_domain_normalization(self):
-        # Normalize domain capitalization before removing duplicates.
         content = """
         malware.example
         MALWARE.EXAMPLE
@@ -497,7 +476,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_invalid_domains(self):
-        # Reject invalid label characters, empty labels and misplaced hyphens.
         content = """
         -bad.example
         bad..example
@@ -526,7 +504,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_domain_regex_boundaries(self):
-        # Avoid partial domain matches and exclude numeric IP addresses.
         content = """
         Contact: example.com.
         Invalid: example.com123
@@ -550,7 +527,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_mixed_domain_candidates(self):
-        # Count invalid candidates separately from duplicate valid domains.
         content = """
         example.com
         -bad.example
@@ -574,7 +550,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_ip_address_exclusion(self):
-        # Do not treat valid or invalid IPv4 addresses as domains.
         content = """
         192.168.56.20
         999.999.999.999
@@ -611,9 +586,7 @@ class TestIOCExtractor(unittest.TestCase):
         self.assertEqual(result["filtered_count"], 0)
 
 
-    # ─────────────────────────────────────────────────────
-    # IPv4 extraction test cases
-    # ─────────────────────────────────────────────────────
+    # IPv4 extraction tests
     def test_valid_ipv4_extraction(self):
         content = "192.168.56.20 203.0.113.45"
 
@@ -633,7 +606,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_mixed_ipv4_candidates(self):
-        # Count invalid addresses separately from duplicate valid addresses.
         content = """
         192.168.56.20
         203.0.113.45
@@ -673,11 +645,8 @@ class TestIOCExtractor(unittest.TestCase):
         self.assertEqual(result["duplicate_count"], 0)
 
 
-    # ─────────────────────────────────────────────────────
-    # Hash extraction test cases
-    # ─────────────────────────────────────────────────────
+    # Hash extraction tests
     def test_md5_extraction(self):
-        # Normalize uppercase and lowercase MD5 hashes before deduplication.
         content = """
         d41d8cd98f00b204e9800998ecf8427e
         D41D8CD98F00B204E9800998ECF8427E
@@ -698,7 +667,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_sha1_extraction(self):
-        # Check SHA-1 extraction and case-insensitive deduplication.
         content = """
         da39a3ee5e6b4b0d3255bfef95601890afd80709
         DA39A3EE5E6B4B0D3255BFEF95601890AFD80709
@@ -719,7 +687,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_sha256_extraction(self):
-        # Check SHA-256 extraction and case-insensitive deduplication.
         content = """
         e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
         E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855
@@ -740,7 +707,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_invalid_hash_candidates(self):
-        # Test invalid candidates for all three supported hash lengths.
         test_cases = [
             (32, r"\b[a-fA-F0-9]{32}\b"),
             (40, r"\b[a-fA-F0-9]{40}\b"),
@@ -750,7 +716,6 @@ class TestIOCExtractor(unittest.TestCase):
         for length, pattern in test_cases:
             with self.subTest(length=length):
 
-                # Generate candidates with incorrect lengths or non-hex characters.
                 too_short = "a" * (length - 1)
                 too_long = "a" * (length + 1)
                 invalid_chars = "g" * length
@@ -766,7 +731,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_empty_hash_input(self):
-        # Verify that empty input returns no matches for every hash type.
         test_cases = [
             (32, r"\b[a-fA-F0-9]{32}\b"),
             (40, r"\b[a-fA-F0-9]{40}\b"),
@@ -786,11 +750,9 @@ class TestIOCExtractor(unittest.TestCase):
                 self.assertEqual(result["duplicate_count"], 0)
 
 
-    # ─────────────────────────────────────────────────────
-    # Validation helper test cases
-    # ─────────────────────────────────────────────────────
+    # Validation tests
     def test_domain_validation(self):
-        # Check domain syntax and the 63-character label and 253-character total limits.
+        # Construct domains of 253 and 254 characters.
         valid_long_domain = ".".join(
             ["a" * 63, "b" * 63, "c" * 63, "d" * 61]
         )
@@ -824,7 +786,7 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_email_validation(self):
-        # Check email syntax and the 64-character local-part and 254-character total limits.
+        # Construct emails of 254 and 255 characters.
         valid_long_email = "a" * 64 + "@" + ".".join(
             ["b" * 63, "c" * 63, "d" * 61]
         )
@@ -858,7 +820,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_url_validation(self):
-        # Check schemes, hosts, whitespace and port boundaries.
         test_cases = [
             ("https://example.com/login", True),
             ("HTTP://EXAMPLE.COM", True),
@@ -885,11 +846,8 @@ class TestIOCExtractor(unittest.TestCase):
                 self.assertEqual(result, expected)
 
 
-    # ─────────────────────────────────────────────────────
-    # Overlap handling test cases
-    # ─────────────────────────────────────────────────────
+    # Overlap handling tests
     def test_mask_urls_and_emails(self):
-        # Replace URLs and emails with spaces while preserving standalone domains.
         content = (
             "URL: https://malware.example/payload.exe\n"
             "Email: analyst@example.org\n"
@@ -908,7 +866,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_recover_domains(self):
-        # Recover URL hosts before email domains, preserving repeated occurrences.
         content = """
         HTTPS://MALWARE.EXAMPLE/download.exe
         Admin@EXAMPLE.ORG
@@ -929,7 +886,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_recover_domains_exclusions(self):
-        # Exclude invalid URLs, invalid emails and IP-based hosts.
         content = """
         https://bad.example:99999
         admin@@example.org
@@ -945,7 +901,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_embedded_email_in_url(self):
-        # Recover only the hostname, not email-like text in the URL path.
         content = "https://example.com/path/analyst@other.example"
 
         result = recover_domains(content)
@@ -956,7 +911,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_combined_domain_extraction(self):
-        # Combine standalone and recovered domains without double-counting matches.
         content = """
         Domain: malware.example
         URL: https://malware.example/payload.exe
@@ -984,11 +938,8 @@ class TestIOCExtractor(unittest.TestCase):
         self.assertEqual(result["filtered_indicators"], [])
 
 
-    # ─────────────────────────────────────────────────────
-    # Filename filtering test cases
-    # ─────────────────────────────────────────────────────
+    # Filename filtering tests
     def test_is_likely_filename(self):
-        # Require both a known extension and filename-related context.
         test_cases = [
             ("payload.exe", "Filename: ", True),
             ("invoice.PDF", "ATTACHMENT:\t", True),
@@ -1008,7 +959,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_filename_filtering(self):
-        # Classify filenames as filtered rather than valid or invalid domains.
         content = """
         Filename: payload.exe
         Attachment: invoice.pdf
@@ -1035,7 +985,7 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_preserve_filename_like_domains(self):
-        # Filter individual filename occurrences without blacklisting legitimate domains.
+        # The same value can be a filename or a domain depending on context.
         content = """
         File: archive.zip
         Domain: archive.zip
@@ -1062,7 +1012,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_mixed_domain_classification(self):
-        # Check valid, invalid, duplicate and filtered occurrences together.
         content = """
         URL: https://malware.example/payload.exe
         Filename: payload.exe
@@ -1092,7 +1041,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_repeated_filtered_filenames(self):
-        # Count repeated filtered filenames separately from valid duplicates.
         content = """
         Filename: payload.exe
         Filename: payload.exe
@@ -1116,9 +1064,7 @@ class TestIOCExtractor(unittest.TestCase):
         )
 
 
-    # ─────────────────────────────────────────────────────
-    # Integration and reporting test cases
-    # ─────────────────────────────────────────────────────
+    # Integration and reporting tests
     def test_analyze_ioc_integration(self):
         content = """
         IP: 192.168.56.20
@@ -1130,14 +1076,12 @@ class TestIOCExtractor(unittest.TestCase):
         Domain: malware.example
         """
 
-        # Use an isolated input file without changing the repository.
         with TemporaryDirectory() as temp_dir:
             file_path = Path(temp_dir) / "test_iocs.txt"
             file_path.write_text(content, encoding="utf-8")
 
             output = StringIO()
 
-            # Capture the printed report while running the analysis.
             with redirect_stdout(output):
                 result = analyze_ioc(file_path)
 
@@ -1177,7 +1121,7 @@ class TestIOCExtractor(unittest.TestCase):
             ["malware.example"]
         )
 
-        # Check total, unique and duplicate counts for each category.
+        # Expected stats: (total, unique, duplicates).
         expected_stats = {
             "ipv4": (1, 1, 0),
             "md5": (1, 1, 0),
@@ -1214,14 +1158,12 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_analyze_empty_file(self):
-        # Use an isolated input file without changing the repository.
         with TemporaryDirectory() as temp_dir:
             file_path = Path(temp_dir) / "test_iocs.txt"
             file_path.write_text("", encoding="utf-8")
 
             output = StringIO()
 
-            # Capture the printed report while running the analysis.
             with redirect_stdout(output):
                 result = analyze_ioc(file_path)
 
@@ -1240,7 +1182,6 @@ class TestIOCExtractor(unittest.TestCase):
                 self.assertEqual(data["unique_count"], 0)
                 self.assertEqual(data["duplicate_count"], 0)
 
-                # Check optional fields only for categories that support them.
                 if "invalid_indicators" in data:
                     self.assertEqual(data["invalid_indicators"], [])
 
@@ -1252,7 +1193,7 @@ class TestIOCExtractor(unittest.TestCase):
                     if key in data:
                         self.assertEqual(data[key], 0)
 
-        # Check empty sections once across the full report.
+        # Only categories with the relevant fields print these sections.
         self.assertEqual(report.count("Valid indicators:\nNone"), 7)
         self.assertEqual(report.count("Invalid indicators:\nNone"), 4)
         self.assertEqual(report.count("Filtered indicators:\nNone"), 1)
@@ -1298,7 +1239,6 @@ class TestIOCExtractor(unittest.TestCase):
         self.assertIn("Unique indicators: 1", report)
         self.assertIn("Duplicate matches: 0", report)
 
-        # Hash reports should omit unsupported sections and statistics.
         self.assertNotIn("Invalid indicators:", report)
         self.assertNotIn("Filtered indicators:", report)
         self.assertNotIn("Invalid matches:", report)
@@ -1306,7 +1246,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_domain_category_report(self):
-        # Verify all three indicator sections and duplicate counting.
         content = """
         Domain: malware.example
         Domain: -bad.example
@@ -1345,7 +1284,6 @@ class TestIOCExtractor(unittest.TestCase):
 
 
     def test_ipv4_category_report(self):
-        # Verify the invalid_matches fallback used by IPv4 results.
         content = "192.168.56.20 999.999.999.999"
 
         data = extract_ipv4(content)
@@ -1375,6 +1313,5 @@ class TestIOCExtractor(unittest.TestCase):
         self.assertNotIn("Filtered matches:", report)
 
 
-# Run the tests when this file is executed directly.
 if __name__ == "__main__":
     unittest.main()

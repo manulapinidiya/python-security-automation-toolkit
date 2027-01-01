@@ -2,7 +2,7 @@ import re
 import ipaddress
 from urllib.parse import urlsplit
 
-# Match email candidates without capturing parts of larger tokens.
+# Lookarounds prevent partial matches inside larger email-like tokens.
 EMAIL_PATTERN = (
     r"(?<![A-Za-z0-9._%+@-])"
     r"[A-Za-z0-9._%+-]+"
@@ -12,10 +12,9 @@ EMAIL_PATTERN = (
     r"(?![A-Za-z0-9_%+@-]|\.[A-Za-z0-9_.@-])"
 )
 
-# Match HTTP and HTTPS URL candidates.
 URL_PATTERN = r"""https?://[^\s<>"']+"""
 
-# Match domain candidates while avoiding partial matches.
+# Lookarounds avoid matching fragments of larger domain-like tokens.
 DOMAIN_PATTERN = (
     r"(?<![A-Za-z0-9_.@-])"
     r"[A-Za-z0-9_-][A-Za-z0-9_.-]*"
@@ -29,10 +28,9 @@ def extract_ipv4(content):
 
     ipv4_pattern = r"\b(?:\d{1,3}\.){3}\d{1,3}\b"
 
-    # Extract IPv4 matches
     ipv4_matches = re.findall(ipv4_pattern, content)
 
-    # Validate matches
+    # The regex also matches invalid addresses, so validate each candidate.
     for match in ipv4_matches:
         try:
             ipaddress.IPv4Address(match)
@@ -41,10 +39,8 @@ def extract_ipv4(content):
         except ValueError:
             invalid_ips.append(match)
 
-    # Remove duplicates
     unique_valid_ips = set(valid_ips)
 
-    # Return the IPv4 results dictionary
     return {
         "indicators": sorted(unique_valid_ips),
         "invalid_indicators": invalid_ips,
@@ -57,13 +53,11 @@ def extract_ipv4(content):
 
 
 def extract_hashes(content, pattern):
-    # Extract matching hashes and normalize to lowercase
+    # Normalize hex case before deduplication.
     matches = [m.lower() for m in re.findall(pattern, content)]
 
-    # Remove duplicates
     unique_matches = set(matches)
 
-    # Return the results dictionary
     return {
         "indicators": sorted(unique_matches),
         "total_matches": len(matches),
@@ -87,12 +81,10 @@ def print_report(results):
 
     total_unique = 0
 
-    # Loop through all categories
     for category, label in labels.items():
         data = results[category]
         print_category_report(label, data)
 
-        # Add category's unique_count to total_unique
         total_unique += data["unique_count"]
 
     print("\n========== EXTRACTION SUMMARY ==========\n")
@@ -101,16 +93,13 @@ def print_report(results):
 
 
 def analyze_ioc(file_path):
-    # Read the file
     with open(file_path, "r", encoding="utf-8") as ioc_file:
         content = ioc_file.read()
 
-    # Define the hash regex patterns
     md5_pattern = r"\b[a-fA-F0-9]{32}\b"
     sha1_pattern = r"\b[a-fA-F0-9]{40}\b"
     sha256_pattern = r"\b[a-fA-F0-9]{64}\b"
 
-    # Run all extractors and combine their results.
     results = {
         "ipv4": extract_ipv4(content),
         "md5": extract_hashes(content, md5_pattern),
@@ -127,13 +116,12 @@ def analyze_ioc(file_path):
 
 
 def extract_emails(content):
-    # Extract email candidates.
     email_matches = re.findall(EMAIL_PATTERN, content)
 
     valid_emails = []
     invalid_emails = []
 
-    # Validate emails and lowercase only the domain part.
+    # Preserve local-part case; only the email domain is case-insensitive.
     for email in email_matches:
         if is_valid_email(email):
             local_part, domain = email.split("@")
@@ -143,7 +131,6 @@ def extract_emails(content):
         else:
             invalid_emails.append(email)
 
-    # Remove duplicate valid emails.
     unique_emails = set(valid_emails)
 
     return {
@@ -157,13 +144,12 @@ def extract_emails(content):
 
 
 def extract_urls(content):
-    # Extract URL candidates regardless of scheme case.
     url_matches = re.findall(URL_PATTERN, content, flags=re.IGNORECASE)
 
     valid_urls = []
     invalid_urls = []
 
-    # Clean trailing punctuation before validating each URL.
+    # Clean punctuation before validation and deduplication.
     for url in url_matches:
         cleaned_url = clean_url(url)
 
@@ -173,7 +159,6 @@ def extract_urls(content):
         else:
             invalid_urls.append(url)
 
-    # Remove duplicate valid URLs.
     unique_urls = set(valid_urls)
 
     return {
@@ -187,29 +172,27 @@ def extract_urls(content):
 
 
 def extract_domains(content):
-    # Mask URLs and emails to avoid extracting overlapping domain matches.
+    # Mask URLs and emails so their domains are not counted twice.
     masked_content = mask_urls_and_emails(content)
 
     standalone_domains = []
     filtered_domains = []
 
-    # Find standalone domain candidates.
     for match in re.finditer(DOMAIN_PATTERN, masked_content):
         candidate = match.group()
 
-        # Get the text before the candidate on the same line.
+        # Use the current line to identify filename-related context.
         line_start = masked_content.rfind("\n", 0, match.start()) + 1
 
         context = masked_content[line_start:match.start()]
 
-        # Filter likely filenames using their extension and context.
         if is_likely_filename(candidate, context):
             filtered_domains.append(candidate)
 
         else:
             standalone_domains.append(candidate)
 
-    # Recover domains from valid URLs and emails.
+    # Recover domains from valid URLs and emails after masking.
     recovered_matches = recover_domains(content)
 
     all_matches = recovered_matches + standalone_domains
@@ -217,7 +200,6 @@ def extract_domains(content):
     valid_domains = []
     invalid_domains = []
 
-    # Validate and normalize standalone and recovered domains.
     for domain in all_matches:
         if is_valid_domain(domain):
             normalized = domain.lower()
@@ -226,7 +208,6 @@ def extract_domains(content):
         else:
             invalid_domains.append(domain)
 
-    # Remove duplicate valid domains.
     unique_domains = set(valid_domains)
 
     return {
@@ -242,7 +223,6 @@ def extract_domains(content):
 
 
 def is_valid_domain(domain):
-    # Check the overall domain length.
     if not domain or len(domain) > 253:
         return False
 
@@ -253,7 +233,6 @@ def is_valid_domain(domain):
 
     pattern = r"[A-Za-z0-9-]+"
     
-    # Check each label for length, allowed characters and hyphen placement.
     for label in labels:
         if not (1 <= len(label) <= 63):
             return False
@@ -264,7 +243,7 @@ def is_valid_domain(domain):
         if label.startswith("-") or label.endswith("-"):
             return False
 
-    # Require an alphabetic top-level domain of at least two characters.
+    # This extractor only supports alphabetic TLDs of at least two characters.
     tld = labels[-1]
 
     if not re.fullmatch(r"[A-Za-z]{2,}", tld):
@@ -274,7 +253,6 @@ def is_valid_domain(domain):
 
 
 def is_valid_email(email):
-    # Check the email length and number of @ symbols.
     if not email or len(email) > 254:
         return False
 
@@ -283,7 +261,6 @@ def is_valid_email(email):
 
     local_part, domain = email.split("@")
 
-    # Validate the local part length, characters and dot placement.
     if not 1 <= len(local_part) <= 64:
         return False
 
@@ -298,7 +275,6 @@ def is_valid_email(email):
     if ".." in local_part:
         return False
 
-    # Reuse the domain validator for the email domain.
     if not is_valid_domain(domain):
         return False
 
@@ -313,7 +289,6 @@ def is_valid_url(url):
         return False
 
     try:
-        # Parse the URL to check its scheme, hostname and port.
         parsed = urlsplit(url)
 
         if parsed.scheme not in ("http", "https"):
@@ -325,7 +300,7 @@ def is_valid_url(url):
         if parsed.port is not None and not (1 <= parsed.port <= 65535):
             return False
 
-        # Accept a valid IP address or domain as the hostname.
+        # Allow IP-based URLs as well as domain-based URLs.
         try:
             ipaddress.ip_address(parsed.hostname)
 
@@ -346,7 +321,7 @@ def clean_url(url):
         "}": "{"
     }
 
-    # Remove trailing punctuation and unmatched closing brackets.
+    # Strip trailing punctuation but keep balanced brackets, including IPv6 brackets.
     while url:
         last_char = url[-1]
 
@@ -369,7 +344,7 @@ def clean_url(url):
 
 
 def mask_urls_and_emails(content):
-    # Mask URLs first, then emails, to avoid matching their internal parts.
+    # Mask URLs first to avoid matching email-like text inside them.
     masked_url = re.sub(URL_PATTERN, " ", content, flags=re.IGNORECASE)
 
     masked_email = re.sub(EMAIL_PATTERN, " ", masked_url)
@@ -380,7 +355,6 @@ def mask_urls_and_emails(content):
 def recover_domains(content):
     recovered_domains = []
 
-    # Recover valid domain names from URL hostnames.
     url_matches = re.findall(URL_PATTERN, content, flags=re.IGNORECASE)
 
     for url in url_matches:
@@ -392,7 +366,7 @@ def recover_domains(content):
             if is_valid_domain(hostname):
                 recovered_domains.append(hostname.lower())
 
-    # Ignore emails embedded in URL candidates when recovering domains.
+    # Ignore email-like text inside URLs when recovering domains.
     masked_url = re.sub(URL_PATTERN, " ", content, flags=re.IGNORECASE)
 
     email_matches = re.findall(EMAIL_PATTERN, masked_url)
@@ -414,13 +388,12 @@ def is_likely_filename(candidate, context):
         "ps1", "bat", "sh", "py", "msi"
     }
 
-    # Check whether the candidate ends with a known file extension.
     extension = candidate.rsplit(".", 1)[-1].lower()
 
     if extension not in file_extensions:
         return False
 
-    # Require filename-related context before filtering the candidate.
+    # An extension alone is not enough: archive.zip could be a real domain.
     context_pattern = r"\b(?:filename|file|attachment)[ \t]*:[ \t]*$"
 
     return bool(re.search(context_pattern, context, re.IGNORECASE))
@@ -437,7 +410,6 @@ def print_category_report(label, data):
     else:
         print("None")
 
-    # Show invalid indicators only when the category tracks them.
     if "invalid_indicators" in data:
         print("\nInvalid indicators:")
 
@@ -447,7 +419,6 @@ def print_category_report(label, data):
         else:
             print("None")
 
-    # Show filtered indicators only when the category tracks them.
     if "filtered_indicators" in data:
         print("\nFiltered indicators:")
 
@@ -457,10 +428,9 @@ def print_category_report(label, data):
         else:
             print("None")
 
-    # Include duplicate occurrences in the total valid count.
     valid_count = data["unique_count"] + data["duplicate_count"]
 
-    # Support different count keys and categories without invalid matches.
+    # IPv4 uses invalid_matches; other categories may omit invalid counts.
     invalid_count = data.get(
         "invalid_count", data.get("invalid_matches", 0)
     )
