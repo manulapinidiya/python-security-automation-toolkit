@@ -3,6 +3,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from io import StringIO
 from contextlib import redirect_stdout
+import json
+import csv
 
 from modules.ioc_extractor import (
     extract_ipv4,
@@ -18,7 +20,9 @@ from modules.ioc_extractor import (
     recover_domains,
     is_likely_filename,
     analyze_ioc,
-    print_category_report
+    print_category_report,
+    export_json,
+    export_csv
 )
 
 
@@ -1311,6 +1315,323 @@ class TestIOCExtractor(unittest.TestCase):
         self.assertIn("Invalid matches: 1", report)
         self.assertNotIn("Filtered indicators:", report)
         self.assertNotIn("Filtered matches:", report)
+
+
+# IOC export tests
+class TestIOCExport(unittest.TestCase):
+    def test_export_json_success(self):
+        results = {
+            "ipv4": {
+                "indicators": ["192.168.56.20"],
+                "invalid_indicators": [],
+                "total_matches": 1,
+                "valid_matches": 1,
+                "invalid_matches": 0,
+                "unique_count": 1,
+                "duplicate_count": 0
+            }
+        }
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.json"
+
+            success = export_json(results, output_path)
+
+            self.assertTrue(success)
+            self.assertTrue(output_path.is_file())
+
+            with open(output_path, "r", encoding="utf-8") as file:
+                extracted_output = json.load(file)
+
+            self.assertEqual(extracted_output, results)
+
+
+    def test_export_json_empty_results(self):
+        results = {}
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.json"
+
+            success = export_json(results, output_path)
+
+            self.assertTrue(success)
+            self.assertTrue(output_path.is_file())
+
+            with open(output_path, "r", encoding="utf-8") as file:
+                extracted_output = json.load(file)
+
+            self.assertEqual(extracted_output, results)
+
+
+    def test_export_json_multiple_categories(self):
+        results = {
+            "ipv4": {
+                "indicators": ["192.168.56.20"]
+            },
+            "domains": {
+                "indicators": ["malware.example"]
+            },
+            "emails": {
+                "indicators": ["analyst@example.net"]
+            }
+        }
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.json"
+
+            success = export_json(results, output_path)
+
+            self.assertTrue(success)
+            self.assertTrue(output_path.is_file())
+
+            with open(output_path, "r", encoding="utf-8") as file:
+                extracted_output = json.load(file)
+
+            self.assertEqual(extracted_output, results)
+
+
+    def test_export_json_overwrite(self):
+        results = {
+            "ipv4": {
+                "indicators": ["192.168.56.20"],
+                "invalid_indicators": [],
+                "total_matches": 1,
+                "valid_matches": 1,
+                "invalid_matches": 0,
+                "unique_count": 1,
+                "duplicate_count": 0
+            }
+        }
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.json"
+
+            output_path.write_text("old content", encoding="utf-8")
+
+            success = export_json(results, output_path)
+            
+            self.assertTrue(success)
+            self.assertTrue(output_path.is_file())
+
+            with open(output_path, "r", encoding="utf-8") as file:
+                extracted_output = json.load(file)
+
+            self.assertEqual(extracted_output, results)
+
+
+    def test_export_csv_success(self):
+        results = {
+            "ipv4": {
+                "indicators": ["192.168.56.20", "203.0.113.45"]
+            }
+        }
+
+        expected_rows = [
+            ["ioc_type", "indicator"],
+            ["ipv4", "192.168.56.20"],
+            ["ipv4", "203.0.113.45"]
+        ]
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.csv"
+
+            success = export_csv(results, output_path)
+
+            self.assertTrue(success)
+            self.assertTrue(output_path.is_file())
+
+            with open(output_path, "r", encoding="utf-8", newline="") as file:
+                reader = csv.reader(file)
+                rows = list(reader)
+
+            self.assertEqual(rows, expected_rows)
+
+
+    def test_export_csv_multiple_categories(self):
+        results = {
+            "ipv4": {
+                "indicators": ["192.168.56.20"]
+            },
+            "domains": {
+                "indicators": ["malware.example"]
+            },
+            "emails": {
+                "indicators": ["analyst@example.net"]
+            }
+        }
+
+        expected_rows = [
+            ["ioc_type", "indicator"],
+            ["ipv4", "192.168.56.20"],
+            ["domains", "malware.example"],
+            ["emails", "analyst@example.net"]
+        ]
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.csv"
+
+            success = export_csv(results, output_path)
+
+            self.assertTrue(success)
+            self.assertTrue(output_path.is_file())
+
+            with open(output_path, "r", encoding="utf-8", newline="") as file:
+                reader = csv.reader(file)
+                rows = list(reader)
+
+            self.assertEqual(rows, expected_rows)
+
+
+    def test_export_csv_empty_results(self):
+        results = {}
+
+        expected_rows = [
+            ["ioc_type", "indicator"]
+        ]
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.csv"
+
+            success = export_csv(results, output_path)
+
+            self.assertTrue(success)
+            self.assertTrue(output_path.is_file())
+
+            with open(output_path, "r", encoding="utf-8", newline="") as file:
+                reader = csv.reader(file)
+                rows = list(reader)
+
+            self.assertEqual(rows, expected_rows)
+
+
+    def test_export_csv_empty_indicators(self):
+        results = {
+            "ipv4": {
+                "indicators": []
+            },
+            "domains": {
+                "indicators": ["malware.example"]
+            },
+            "emails": {
+                "indicators": []
+            }
+        }
+
+        expected_rows = [
+            ["ioc_type", "indicator"],
+            ["domains", "malware.example"]
+        ]
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.csv"
+
+            success = export_csv(results, output_path)
+
+            self.assertTrue(success)
+            self.assertTrue(output_path.is_file())
+
+            with open(output_path, "r", encoding="utf-8", newline="") as file:
+                reader = csv.reader(file)
+                rows = list(reader)
+
+            self.assertEqual(rows, expected_rows)
+
+
+    def test_export_csv_valid_indicators_only(self):
+        results = {
+            "domains": {
+                "indicators": ["malware.example"],
+                "invalid_indicators": ["-bad.example"],
+                "filtered_indicators": ["payload.exe"],
+                "total_matches": 4,
+                "unique_count": 1,
+                "invalid_count": 1,
+                "filtered_count": 1,
+                "duplicate_count": 1
+            }
+        }
+
+        expected_rows = [
+            ["ioc_type", "indicator"],
+            ["domains", "malware.example"]
+        ]
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.csv"
+
+            success = export_csv(results, output_path)
+
+            self.assertTrue(success)
+            self.assertTrue(output_path.is_file())
+
+            with open(output_path, "r", encoding="utf-8", newline="") as file:
+                reader = csv.reader(file)
+                rows = list(reader)
+
+            self.assertEqual(rows, expected_rows)
+
+
+    def test_export_csv_overwrite(self):
+        results = {
+            "ipv4": {
+                "indicators": ["192.168.56.20", "203.0.113.45"]
+            }
+        }
+
+        expected_rows = [
+            ["ioc_type", "indicator"],
+            ["ipv4", "192.168.56.20"],
+            ["ipv4", "203.0.113.45"]
+        ]
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.csv"
+
+            output_path.write_text(
+                "old_header,old_data\nold,content\n",
+                encoding="utf-8"
+            )
+
+            success = export_csv(results, output_path)
+
+            self.assertTrue(success)
+            self.assertTrue(output_path.is_file())
+
+            with open(output_path, "r", encoding="utf-8", newline="") as file:
+                reader = csv.reader(file)
+                rows = list(reader)
+
+            self.assertEqual(rows, expected_rows)
+
+
+    # URLs with commas
+    def test_export_csv_url_with_comma(self):
+        results = {
+            "urls": {
+                "indicators": [
+                    "https://example.com/search?q=admin,user"
+                ]
+            }
+        }
+
+        expected_rows = [
+            ["ioc_type", "indicator"],
+            ["urls", "https://example.com/search?q=admin,user"]
+        ]
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.csv"
+
+            success = export_csv(results, output_path)
+
+            self.assertTrue(success)
+            self.assertTrue(output_path.is_file())
+
+            with open(output_path, "r", encoding="utf-8", newline="") as file:
+                reader = csv.reader(file)
+                rows = list(reader)
+
+            self.assertEqual(rows, expected_rows)
 
 
 if __name__ == "__main__":
