@@ -80,7 +80,8 @@ def main():
 
             results = analyze_ioc(ioc_path)
 
-            export_menu(results, reports_dir)
+            if results is not None:
+                export_menu(results, reports_dir)
 
         elif option == "0":
             print("Exiting toolkit...\n")

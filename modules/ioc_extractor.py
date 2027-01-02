@@ -95,8 +95,25 @@ def print_report(results):
 
 
 def analyze_ioc(file_path):
-    with open(file_path, "r", encoding="utf-8") as ioc_file:
-        content = ioc_file.read()
+    try:
+        with open(file_path, "r", encoding="utf-8") as ioc_file:
+            content = ioc_file.read()
+    
+    except FileNotFoundError:
+        print("[!] Analysis failed: IOC input file not found.")
+        return None
+
+    except PermissionError:
+        print("[!] Analysis failed: Permission denied.")
+        return None
+
+    except OSError as error:
+        print(f"[!] Analysis failed: {error}")
+        return None
+
+    except UnicodeDecodeError:
+        print("[!] Analysis failed: Unable to decode input file as UTF-8.")
+        return None
 
     md5_pattern = r"\b[a-fA-F0-9]{32}\b"
     sha1_pattern = r"\b[a-fA-F0-9]{40}\b"

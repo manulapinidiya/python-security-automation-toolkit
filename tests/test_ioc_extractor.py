@@ -1222,6 +1222,79 @@ class TestIOCExtractor(unittest.TestCase):
                 self.assertIn(line, report)
 
 
+    def test_analyze_missing_file(self):
+        with TemporaryDirectory() as temp_dir:
+            file_path = Path(temp_dir) / "missing.txt"
+
+            output = StringIO()
+
+            with redirect_stdout(output):
+                result = analyze_ioc(file_path)
+
+            message = output.getvalue()
+
+            self.assertIsNone(result)
+            self.assertIn(
+                "[!] Analysis failed: IOC input file not found.",
+                message
+            )
+            self.assertNotIn("IOC EXTRACTION REPORT", message)
+
+
+    def test_analyze_permission_error(self):
+        output = StringIO()
+
+        with patch(
+            "builtins.open",
+            side_effect=PermissionError("Access denied")
+        ):
+            with redirect_stdout(output):
+                result = analyze_ioc("test_iocs.txt")
+
+        message = output.getvalue()
+
+        self.assertIsNone(result)
+        self.assertIn("[!] Analysis failed: Permission denied.", message)
+        self.assertNotIn("IOC EXTRACTION REPORT", message)
+
+
+    def test_analyze_os_error(self):
+        output = StringIO()
+
+        with patch(
+            "builtins.open",
+            side_effect=OSError("Input/output error")
+        ):
+            with redirect_stdout(output):
+                result = analyze_ioc("test_iocs.txt")
+
+        message = output.getvalue()
+
+        self.assertIsNone(result)
+        self.assertIn("[!] Analysis failed: Input/output error", message)
+        self.assertNotIn("IOC EXTRACTION REPORT", message)
+
+
+    def test_analyze_invalid_encoding(self):
+        with TemporaryDirectory() as temp_dir:
+            file_path = Path(temp_dir) / "test_iocs.txt"
+            file_path.write_bytes(b"\xff\xfe\xfa")
+
+            output = StringIO()
+
+            with redirect_stdout(output):
+                result = analyze_ioc(file_path)
+
+            message = output.getvalue()
+
+            self.assertIsNone(result)
+            self.assertIn(
+                "[!] Analysis failed: Unable to decode input file as UTF-8.",
+                message
+            )
+            self.assertNotIn("IOC EXTRACTION REPORT", message)
+
+
     def test_hash_category_report(self):
         content = "d41d8cd98f00b204e9800998ecf8427e"
         pattern = r"\b[a-fA-F0-9]{32}\b"
