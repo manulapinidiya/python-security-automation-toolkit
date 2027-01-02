@@ -5,6 +5,7 @@ from io import StringIO
 from contextlib import redirect_stdout
 import json
 import csv
+from unittest.mock import patch
 
 from modules.ioc_extractor import (
     extract_ipv4,
@@ -1604,7 +1605,6 @@ class TestIOCExport(unittest.TestCase):
             self.assertEqual(rows, expected_rows)
 
 
-    # URLs with commas
     def test_export_csv_url_with_comma(self):
         results = {
             "urls": {
@@ -1632,6 +1632,217 @@ class TestIOCExport(unittest.TestCase):
                 rows = list(reader)
 
             self.assertEqual(rows, expected_rows)
+
+
+    def test_export_json_missing_directory(self):
+        results = {
+            "ipv4": {
+                "indicators": ["192.168.56.20"],
+                "invalid_indicators": [],
+                "total_matches": 1,
+                "valid_matches": 1,
+                "invalid_matches": 0,
+                "unique_count": 1,
+                "duplicate_count": 0
+            }
+        }
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "missing" / "test.json"
+
+            output = StringIO()
+
+            with redirect_stdout(output):
+                success = export_json(results, output_path)
+
+            message = output.getvalue()
+
+            self.assertFalse(success)
+            self.assertIn("[!] Export failed: Destination directory does not exist.", message)
+            self.assertNotIn("[+] IOC results exported", message)
+            self.assertFalse(output_path.exists())
+
+
+    def test_export_csv_missing_directory(self):
+        results = {
+            "ipv4": {
+                "indicators": ["192.168.56.20", "203.0.113.45"]
+            }
+        }
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "missing" / "test.csv"
+
+            output = StringIO()
+
+            with redirect_stdout(output):
+                success = export_csv(results, output_path)
+
+            message = output.getvalue()
+
+            self.assertFalse(success)
+            self.assertIn("[!] Export failed: Destination directory does not exist.", message)
+            self.assertNotIn("[+] IOC results exported", message)
+            self.assertFalse(output_path.exists())
+
+
+    def test_export_json_permission_error(self):
+        results = {
+            "ipv4": {
+                "indicators": ["192.168.56.20"],
+                "invalid_indicators": [],
+                "total_matches": 1,
+                "valid_matches": 1,
+                "invalid_matches": 0,
+                "unique_count": 1,
+                "duplicate_count": 0
+            }
+        }
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.json"
+
+            output = StringIO()
+
+            with patch(
+                "builtins.open",
+                side_effect=PermissionError("Access denied")
+            ):
+                with redirect_stdout(output):
+                    success = export_json(results, output_path)
+
+            message = output.getvalue()
+            
+            self.assertFalse(success)
+            self.assertIn("[!] Export failed: Insufficient write permissions.", message)
+            self.assertNotIn("[+] IOC results exported", message)
+
+
+    def test_export_csv_permission_error(self):
+        results = {
+            "ipv4": {
+                "indicators": ["192.168.56.20", "203.0.113.45"]
+            }
+        }
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.csv"
+
+            output = StringIO()
+
+            with patch(
+                "builtins.open",
+                side_effect=PermissionError("Access denied")
+            ):
+                with redirect_stdout(output):
+                    success = export_csv(results, output_path)
+
+            message = output.getvalue()
+            
+            self.assertFalse(success)
+            self.assertIn("[!] Export failed: Insufficient write permissions.", message)
+            self.assertNotIn("[+] IOC results exported", message)
+
+
+    def test_export_json_os_error(self):
+        results = {
+            "ipv4": {
+                "indicators": ["192.168.56.20"],
+                "invalid_indicators": [],
+                "total_matches": 1,
+                "valid_matches": 1,
+                "invalid_matches": 0,
+                "unique_count": 1,
+                "duplicate_count": 0
+            }
+        }
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.json"
+
+            output = StringIO()
+
+            with patch(
+                "builtins.open",
+                side_effect=OSError("Disk is full")
+            ):
+                with redirect_stdout(output):
+                    success = export_json(results, output_path)
+
+            message = output.getvalue()
+            
+            self.assertFalse(success)
+            self.assertIn("[!] Export failed: Disk is full", message)
+            self.assertNotIn("[+] IOC results exported", message)
+
+
+    def test_export_csv_os_error(self):
+        results = {
+            "ipv4": {
+                "indicators": ["192.168.56.20", "203.0.113.45"]
+            }
+        }
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.csv"
+
+            output = StringIO()
+
+            with patch(
+                "builtins.open",
+                side_effect=OSError("Disk is full")
+            ):
+                with redirect_stdout(output):
+                    success = export_csv(results, output_path)
+
+            message = output.getvalue()
+            
+            self.assertFalse(success)
+            self.assertIn("[!] Export failed: Disk is full", message)
+            self.assertNotIn("[+] IOC results exported", message)
+
+
+    def test_export_json_serialization_type_error(self):
+        results = {
+            "ipv4": {
+                "indicators": {"192.168.56.20", "203.0.113.45"}
+            }
+        }
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.json"
+
+            output = StringIO()
+
+            with redirect_stdout(output):
+                success = export_json(results, output_path)
+
+            message = output.getvalue()
+
+            self.assertFalse(success)
+            self.assertIn("[!] Export failed:", message)
+            self.assertIn("not JSON serializable", message)
+            self.assertNotIn("[+] IOC results exported", message)
+
+
+    def test_export_json_serialization_value_error(self):
+        results = {}
+        results["self"] = results
+
+        with TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "test.json"
+
+            output = StringIO()
+
+            with redirect_stdout(output):
+                success = export_json(results, output_path)
+
+            message = output.getvalue()
+
+            self.assertFalse(success)
+            self.assertIn("[!] Export failed:", message)
+            self.assertIn("Circular reference detected", message)
+            self.assertNotIn("[+] IOC results exported", message)
 
 
 if __name__ == "__main__":
