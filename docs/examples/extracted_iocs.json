@@ -1,0 +1,99 @@
+{
+    "ipv4": {
+        "indicators": [
+            "192.168.56.20",
+            "198.51.100.10",
+            "203.0.113.45"
+        ],
+        "invalid_indicators": [
+            "999.168.1.20",
+            "192.168.300.1"
+        ],
+        "total_matches": 7,
+        "valid_matches": 5,
+        "invalid_matches": 2,
+        "unique_count": 3,
+        "duplicate_count": 2
+    },
+    "md5": {
+        "indicators": [
+            "d41d8cd98f00b204e9800998ecf8427e"
+        ],
+        "total_matches": 3,
+        "unique_count": 1,
+        "duplicate_count": 2
+    },
+    "sha1": {
+        "indicators": [
+            "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+        ],
+        "total_matches": 2,
+        "unique_count": 1,
+        "duplicate_count": 1
+    },
+    "sha256": {
+        "indicators": [
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        ],
+        "total_matches": 2,
+        "unique_count": 1,
+        "duplicate_count": 1
+    },
+    "emails": {
+        "indicators": [
+            "Admin@fakebank.example",
+            "analyst@example.net",
+            "attacker@example.com"
+        ],
+        "invalid_indicators": [
+            "admin@@example.com",
+            "john..doe@example.com"
+        ],
+        "total_matches": 6,
+        "unique_count": 3,
+        "invalid_count": 2,
+        "duplicate_count": 1
+    },
+    "urls": {
+        "indicators": [
+            "http://192.168.56.20:8080/login",
+            "http://[2001:db8::1]",
+            "https://fakebank.example/login",
+            "https://malware.example.com/payload.exe",
+            "https://malware.example/payload.exe"
+        ],
+        "invalid_indicators": [
+            "https://example.com:99999"
+        ],
+        "total_matches": 7,
+        "unique_count": 5,
+        "invalid_count": 1,
+        "duplicate_count": 1
+    },
+    "domains": {
+        "indicators": [
+            "archive.zip",
+            "backup.example.org",
+            "example.com",
+            "example.net",
+            "fakebank.example",
+            "malware.example",
+            "malware.example.com"
+        ],
+        "invalid_indicators": [
+            "-bad.example",
+            "bad..example",
+            "bad_example.com"
+        ],
+        "filtered_indicators": [
+            "archive.zip",
+            "invoice.pdf",
+            "payload.exe"
+        ],
+        "total_matches": 20,
+        "unique_count": 7,
+        "invalid_count": 3,
+        "filtered_count": 3,
+        "duplicate_count": 7
+    }
+}
